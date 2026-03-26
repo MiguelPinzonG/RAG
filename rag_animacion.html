@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RAG — Animación</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface2: #22263a;
+    --border: #2e3250;
+    --text: #e8eaf6;
+    --muted: #7b82b0;
+    --teal: #1de9b6;
+    --teal-dim: rgba(29,233,182,0.12);
+    --purple: #7c6fff;
+    --purple-dim: rgba(124,111,255,0.12);
+    --amber: #ffb347;
+    --amber-dim: rgba(255,179,71,0.12);
+    --red: #ff6b8a;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 24px 16px 40px;
+  }
+
+  h1 {
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: .5px;
+    margin-bottom: 4px;
+    color: var(--text);
+  }
+  .subtitle { font-size: 13px; color: var(--muted); margin-bottom: 24px; }
+
+  /* ── Canvas ── */
+  #canvas-wrap {
+    width: 100%;
+    max-width: 860px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    overflow: hidden;
+  }
+  canvas { display: block; width: 100%; }
+
+  /* ── Info panel ── */
+  #info-panel {
+    width: 100%;
+    max-width: 860px;
+    margin-top: 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 20px;
+    min-height: 88px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  #step-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--teal);
+    transition: color .3s;
+  }
+  #step-desc {
+    font-size: 13px;
+    color: var(--muted);
+    line-height: 1.65;
+  }
+
+  /* ── Controls ── */
+  #controls {
+    width: 100%;
+    max-width: 860px;
+    margin-top: 12px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .btn {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 8px;
+    padding: 7px 18px;
+    font-size: 13px;
+    cursor: pointer;
+    transition: background .15s, border-color .15s;
+    white-space: nowrap;
+  }
+  .btn:hover { background: var(--border); }
+  .btn.active { border-color: var(--teal); color: var(--teal); }
+
+  #play-btn {
+    background: var(--teal-dim);
+    border-color: var(--teal);
+    color: var(--teal);
+    font-weight: 600;
+    min-width: 90px;
+  }
+  #play-btn:hover { background: rgba(29,233,182,.22); }
+
+  .speed-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+  }
+  .speed-group span { font-size: 12px; color: var(--muted); }
+
+  /* ── Progress bar ── */
+  #progress-wrap {
+    width: 100%;
+    max-width: 860px;
+    margin-top: 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  #progress-bar-bg {
+    flex: 1;
+    height: 4px;
+    background: var(--surface2);
+    border-radius: 2px;
+    cursor: pointer;
+    position: relative;
+  }
+  #progress-bar-fill {
+    height: 100%;
+    background: var(--teal);
+    border-radius: 2px;
+    width: 0%;
+    transition: width .1s;
+  }
+  #progress-label { font-size: 12px; color: var(--muted); min-width: 52px; text-align: right; }
+</style>
+</head>
+<body>
+
+<h1>Retrieval Augmented Generation (RAG)</h1>
+<p class="subtitle">Animación del pipeline completo — indexación, recuperación y generación</p>
+
+<div id="canvas-wrap"><canvas id="c"></canvas></div>
+
+<div id="info-panel">
+  <div id="step-title">Listo</div>
+  <div id="step-desc">Presiona ▶ Play para iniciar la animación del pipeline RAG.</div>
+</div>
+
+<div id="progress-wrap">
+  <div id="progress-bar-bg">
+    <div id="progress-bar-fill"></div>
+  </div>
+  <div id="progress-label">0 / 0</div>
+</div>
+
+<div id="controls">
+  <button class="btn" id="prev-btn">⏮ Anterior</button>
+  <button class="btn" id="play-btn">▶ Play</button>
+  <button class="btn" id="next-btn">Siguiente ⏭</button>
+  <button class="btn" id="restart-btn">↺ Reiniciar</button>
+  <div class="speed-group">
+    <span>Velocidad:</span>
+    <button class="btn" id="s1" onclick="setSpeed(0.5)">0.5×</button>
+    <button class="btn active" id="s2" onclick="setSpeed(1)">1×</button>
+    <button class="btn" id="s3" onclick="setSpeed(1.5)">1.5×</button>
+    <button class="btn" id="s4" onclick="setSpeed(2)">2×</button>
+  </div>
+</div>
+
+<script>
+// ─────────────────────────────────────────────
+//  CONFIG
+// ─────────────────────────────────────────────
+const W = 860, H = 480;
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+canvas.width = W; canvas.height = H;
+
+let speedMult = 1;
+let playing = false;
+let currentStep = -1;
+let animT = 0;      // 0→1 within current step
+let animDir = 1;
+let rafId = null;
+let lastTs = null;
+
+// ─── Colors ───
+const C = {
+  bg:      '#0f1117',
+  surface: '#1a1d27',
+  s2:      '#22263a',
+  border:  '#2e3250',
+  text:    '#e8eaf6',
+  muted:   '#7b82b0',
+  teal:    '#1de9b6',
+  purple:  '#7c6fff',
+  amber:   '#ffb347',
+  red:     '#ff6b8a',
+  gray:    '#3a3f5c',
+};
+
+// ─────────────────────────────────────────────
+//  NODES  (id, label, sublabel, x, y, w, h, color)
+// ─────────────────────────────────────────────
+const NODES = {
+  // Indexing row
+  docs:     { label:'Corpus',       sub:'documentos',    x:40,  y:60,  w:120, h:60, color:'purple' },
+  chunker:  { label:'Chunking',     sub:'segmentación',  x:210, y:60,  w:120, h:60, color:'purple' },
+  embedI:   { label:'Encoder',      sub:'embeddings',    x:380, y:60,  w:120, h:60, color:'purple' },
+  vstore:   { label:'Vector Store', sub:'índice FAISS',  x:560, y:50,  w:140, h:80, color:'teal'   },
+
+  // Query row
+  query:    { label:'User Query',   sub:'pregunta',      x:40,  y:250, w:120, h:60, color:'amber'  },
+  embedQ:   { label:'Encoder',      sub:'query vector',  x:210, y:250, w:120, h:60, color:'amber'  },
+  retriever:{ label:'Retriever',    sub:'sim. coseno',   x:380, y:250, w:120, h:60, color:'amber'  },
+  chunks:   { label:'Context',      sub:'top-k chunks',  x:560, y:250, w:120, h:60, color:'teal'   },
+
+  // Generation
+  prompt:   { label:'Prompt',       sub:'query + chunks',x:210, y:380, w:140, h:60, color:'red'    },
+  llm:      { label:'LLM',          sub:'generación',    x:420, y:380, w:120, h:60, color:'red'    },
+  response: { label:'Response',     sub:'respuesta final',x:610,y:380, w:140, h:60, color:'teal'   },
+};
+
+// node state: 0=idle, 1=active, 2=done
+const nodeState = {};
+Object.keys(NODES).forEach(k => nodeState[k] = 0);
+
+// ─────────────────────────────────────────────
+//  STEPS
+// ─────────────────────────────────────────────
+// Each step: { title, desc, activate:[], edges:[] }
+// edge: { from, to, color, label? }
+const STEPS = [
+  {
+    title: '1 — Carga del corpus',
+    desc:  'Los documentos de referencia (PDFs, artículos, bases de conocimiento) se cargan al sistema. Este es el conocimiento externo que el LLM podrá consultar.',
+    activate: ['docs'],
+    edges: []
+  },
+  {
+    title: '2 — Chunking: segmentación en fragmentos',
+    desc:  'Cada documento se divide en fragmentos (chunks) de tamaño fijo o semántico. Los chunks son las unidades mínimas que se indexan y recuperan.',
+    activate: ['chunker'],
+    edges: [{ from:'docs', to:'chunker', color:C.purple }]
+  },
+  {
+    title: '3 — Generación de embeddings (indexación)',
+    desc:  'Cada chunk pasa por un modelo encoder (ej. all-MiniLM-L6-v2) que lo transforma en un vector denso de dimensión d. El vector captura el significado semántico del fragmento.',
+    activate: ['embedI'],
+    edges: [{ from:'chunker', to:'embedI', color:C.purple }]
+  },
+  {
+    title: '4 — Almacenamiento en el Vector Store',
+    desc:  'Los pares (chunk, vector) se guardan en una base de datos vectorial (FAISS, Chroma, Pinecone). El índice permite búsquedas por similitud en O(log n).',
+    activate: ['vstore'],
+    edges: [{ from:'embedI', to:'vstore', color:C.teal }]
+  },
+  {
+    title: '5 — Consulta del usuario',
+    desc:  'El usuario introduce su pregunta. A partir de aquí comienza el pipeline online de recuperación y generación en tiempo real.',
+    activate: ['query'],
+    edges: []
+  },
+  {
+    title: '6 — Embedding de la consulta',
+    desc:  'La pregunta del usuario se convierte en un vector usando el mismo encoder de la fase de indexación. Esto garantiza que query y chunks vivan en el mismo espacio vectorial.',
+    activate: ['embedQ'],
+    edges: [{ from:'query', to:'embedQ', color:C.amber }]
+  },
+  {
+    title: '7 — Recuperación (Retrieval)',
+    desc:  'El Retriever calcula la similitud coseno entre el query vector y todos los vectores del store. Devuelve los top-k chunks más relevantes semánticamente.',
+    activate: ['retriever'],
+    edges: [
+      { from:'embedQ',  to:'retriever', color:C.amber },
+      { from:'vstore',  to:'retriever', color:C.teal, dashed:true }
+    ]
+  },
+  {
+    title: '8 — Contexto recuperado',
+    desc:  'Los k fragmentos más similares a la consulta se extraen del vector store. Este contexto ancla la respuesta del LLM en información real y verificable.',
+    activate: ['chunks'],
+    edges: [{ from:'retriever', to:'chunks', color:C.teal }]
+  },
+  {
+    title: '9 — Construcción del prompt aumentado',
+    desc:  'La query original y los chunks recuperados se concatenan en un único prompt: "Responde la pregunta basándote en: <chunk1>, <chunk2>, <chunk3>…". Este es el corazón de RAG.',
+    activate: ['prompt'],
+    edges: [
+      { from:'query',  to:'prompt', color:C.amber, curve:true },
+      { from:'chunks', to:'prompt', color:C.teal,  curve:true }
+    ]
+  },
+  {
+    title: '10 — Generación de la respuesta',
+    desc:  'El prompt aumentado se pasa al LLM generador (GPT, LLaMA, Mistral…). El modelo produce la respuesta condicionada al contexto, reduciendo alucinaciones y mejorando la precisión.',
+    activate: ['llm'],
+    edges: [{ from:'prompt', to:'llm', color:C.red }]
+  },
+  {
+    title: '11 — Respuesta final',
+    desc:  '¡Pipeline completo! La respuesta generada está anclada en los documentos de referencia. Es trazable (se puede citar la fuente) y actualizable sin reentrenar el modelo.',
+    activate: ['response'],
+    edges: [{ from:'llm', to:'response', color:C.teal }]
+  },
+];
+
+// ─────────────────────────────────────────────
+//  DRAWING HELPERS
+// ─────────────────────────────────────────────
+function nodeColor(key, state) {
+  const base = NODES[key].color;
+  const map = { teal:C.teal, purple:C.purple, amber:C.amber, red:C.red };
+  const hex = map[base] || C.muted;
+  if (state === 0) return { fill:'#1a1d27', stroke:C.border, text:C.muted };
+  if (state === 1) return { fill: hexAlpha(hex, .18), stroke:hex, text:hex };
+  return { fill: hexAlpha(hex, .10), stroke: hexAlpha(hex,.5), text: hexAlpha(hex,.8) };
+}
+
+function hexAlpha(hex, a) {
+  const r=parseInt(hex.slice(1,3),16), g=parseInt(hex.slice(3,5),16), b=parseInt(hex.slice(5,7),16);
+  return `rgba(${r},${g},${b},${a})`;
+}
+
+function drawNode(key, state, glowPulse) {
+  const n = NODES[key];
+  const {fill, stroke, text} = nodeColor(key, state);
+  const { x, y, w, h } = n;
+  const r = 10;
+
+  ctx.save();
+  // glow
+  if (state === 1) {
+    ctx.shadowColor = stroke;
+    ctx.shadowBlur = 14 + 6 * glowPulse;
+  }
+  // fill
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = state === 1 ? 2 : 1;
+  ctx.stroke();
+  ctx.restore();
+
+  // labels
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = text;
+  ctx.font = `600 14px 'Segoe UI', sans-serif`;
+  ctx.fillText(n.label, x + w/2, y + h/2 - 6);
+  ctx.font = `12px 'Segoe UI', sans-serif`;
+  ctx.fillStyle = state === 0 ? C.muted : hexAlpha(text, .75);
+  ctx.fillText(n.sub, x + w/2, y + h/2 + 12);
+  ctx.restore();
+}
+
+function nodeCenterRight(key) {
+  const {x,y,w,h} = NODES[key]; return {x:x+w, y:y+h/2};
+}
+function nodeCenterLeft(key) {
+  const {x,y,w,h} = NODES[key]; return {x:x, y:y+h/2};
+}
+function nodeCenterBottom(key) {
+  const {x,y,w,h} = NODES[key]; return {x:x+w/2, y:y+h};
+}
+function nodeCenterTop(key) {
+  const {x,y,w,h} = NODES[key]; return {x:x+w/2, y:y};
+}
+
+// Draw a partially-drawn arrow (progress 0→1)
+function drawArrow(edge, progress, pulse) {
+  const from = NODES[edge.from];
+  const to   = NODES[edge.to];
+  const color = edge.color;
+
+  let sx, sy, ex, ey;
+
+  // Pick sensible endpoints based on relative position
+  if (edge.curve) {
+    // curved drop-down to prompt row
+    sx = from.x + from.w/2; sy = from.y + from.h;
+    ex = to.x + to.w/2;     ey = to.y;
+  } else if (Math.abs(from.y - to.y) < 20) {
+    // same row → horizontal
+    sx = from.x + from.w; sy = from.y + from.h/2;
+    ex = to.x;             ey = to.y + to.h/2;
+  } else {
+    // vstore → retriever (vertical + horizontal)
+    sx = from.x + from.w/2; sy = from.y + from.h;
+    ex = to.x + to.w/2;     ey = to.y;
+  }
+
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 6 + 4*pulse;
+
+  if (edge.dashed) ctx.setLineDash([6,4]);
+
+  ctx.beginPath();
+  if (edge.curve) {
+    // quadratic curve
+    const mx = (sx+ex)/2, my = (sy+ey)/2 + 40;
+    // draw partial bezier by sampling
+    drawPartialBezier(sx,sy, mx,my, ex,ey, progress);
+  } else {
+    const lx = sx + (ex-sx)*progress;
+    const ly = sy + (ey-sy)*progress;
+    ctx.moveTo(sx,sy);
+    ctx.lineTo(lx,ly);
+    ctx.stroke();
+    // arrowhead at tip when progress≈1
+    if (progress > .85) {
+      const a = Math.atan2(ey-sy, ex-sx);
+      drawHead(lx,ly,a,color,progress);
+    }
+  }
+  ctx.restore();
+}
+
+function drawPartialBezier(x0,y0,cx,cy,x1,y1,t) {
+  const steps = 40;
+  ctx.beginPath();
+  for (let i=0; i<=steps*t; i++) {
+    const tt = i/steps;
+    const bx = (1-tt)*(1-tt)*x0 + 2*(1-tt)*tt*cx + tt*tt*x1;
+    const by = (1-tt)*(1-tt)*y0 + 2*(1-tt)*tt*cy + tt*tt*y1;
+    i===0 ? ctx.moveTo(bx,by) : ctx.lineTo(bx,by);
+  }
+  ctx.stroke();
+  if (t > .85) {
+    const tt = t;
+    const bx = (1-tt)*(1-tt)*x0 + 2*(1-tt)*tt*cx + tt*tt*x1;
+    const by = (1-tt)*(1-tt)*y0 + 2*(1-tt)*tt*cy + tt*tt*y1;
+    const tt2 = Math.max(0,t-.01);
+    const bx2 = (1-tt2)*(1-tt2)*x0 + 2*(1-tt2)*tt2*cx + tt2*tt2*x1;
+    const by2 = (1-tt2)*(1-tt2)*y0 + 2*(1-tt2)*tt2*cy + tt2*tt2*y1;
+    const angle = Math.atan2(by-by2, bx-bx2);
+    drawHead(bx,by,angle,ctx.strokeStyle,t);
+  }
+}
+
+function drawHead(x,y,angle,color,alpha) {
+  const sz = 10;
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.globalAlpha = Math.min(1,(alpha-.85)/.15);
+  ctx.beginPath();
+  ctx.translate(x,y);
+  ctx.rotate(angle);
+  ctx.moveTo(0,0);
+  ctx.lineTo(-sz,-sz*.5);
+  ctx.lineTo(-sz, sz*.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+// Floating data packet along an edge
+function drawPacket(edge, t, color) {
+  const from = NODES[edge.from];
+  const to   = NODES[edge.to];
+  let x,y;
+  if (edge.curve) {
+    const sx=from.x+from.w/2, sy=from.y+from.h;
+    const ex=to.x+to.w/2,     ey=to.y;
+    const mx=(sx+ex)/2, my=(sy+ey)/2+40;
+    x=(1-t)*(1-t)*sx+2*(1-t)*t*mx+t*t*ex;
+    y=(1-t)*(1-t)*sy+2*(1-t)*t*my+t*t*ey;
+  } else {
+    const sx=edge.dashed ? from.x+from.w/2 : from.x+from.w;
+    const sy=edge.dashed ? from.y+from.h   : from.y+from.h/2;
+    const ex=edge.dashed ? to.x+to.w/2     : to.x;
+    const ey=edge.dashed ? to.y             : to.y+to.h/2;
+    x=sx+(ex-sx)*t; y=sy+(ey-sy)*t;
+  }
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x,y,5,0,Math.PI*2);
+  ctx.fillStyle=color;
+  ctx.shadowColor=color; ctx.shadowBlur=12;
+  ctx.fill();
+  ctx.restore();
+}
+
+// ─────────────────────────────────────────────
+//  SECTION LABELS
+// ─────────────────────────────────────────────
+function drawLabels() {
+  const sections = [
+    { label:'INDEXACIÓN (offline)', x:20,  y:18, color:C.purple },
+    { label:'CONSULTA (online)',     x:20,  y:225, color:C.amber },
+    { label:'GENERACIÓN',            x:170, y:358, color:C.red   },
+  ];
+  sections.forEach(s => {
+    ctx.save();
+    ctx.font = '600 11px "Segoe UI", sans-serif';
+    ctx.fillStyle = s.color;
+    ctx.globalAlpha = .7;
+    ctx.fillText(s.label, s.x, s.y);
+    ctx.restore();
+  });
+
+  // divider lines
+  ctx.save();
+  ctx.strokeStyle = C.border;
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4,4]);
+  ctx.beginPath(); ctx.moveTo(20,200); ctx.lineTo(840,200); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(20,355); ctx.lineTo(840,355); ctx.stroke();
+  ctx.restore();
+}
+
+// ─────────────────────────────────────────────
+//  MAIN RENDER
+// ─────────────────────────────────────────────
+let pulse = 0;
+
+function render(ts) {
+  if (!lastTs) lastTs = ts;
+  const dt = (ts - lastTs) / 1000;
+  lastTs = ts;
+
+  pulse = (pulse + dt * 2) % (Math.PI * 2);
+  const glowP = (Math.sin(pulse) + 1) / 2;
+
+  if (playing) {
+    animT += dt * speedMult * 0.8;
+    if (animT >= 1) {
+      animT = 1;
+      // auto-advance after short pause
+      setTimeout(() => {
+        if (playing) {
+          if (currentStep < STEPS.length - 1) advanceStep(1);
+          else stopPlay();
+        }
+      }, 400);
+      playing = false; // pause until setTimeout fires
+    }
+  }
+
+  // ── clear ──
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle = C.bg;
+  ctx.fillRect(0,0,W,H);
+
+  drawLabels();
+
+  // ── draw completed edges from past steps ──
+  for (let s=0; s<currentStep; s++) {
+    STEPS[s].edges.forEach(e => drawArrow(e, 1, 0));
+  }
+  // ── draw current step edges (animated) ──
+  if (currentStep >= 0) {
+    STEPS[currentStep].edges.forEach(e => {
+      drawArrow(e, animT, glowP);
+      if (animT > .1 && animT < .95) drawPacket(e, animT, e.color);
+    });
+  }
+
+  // ── draw all nodes ──
+  Object.keys(NODES).forEach(key => {
+    const gp = nodeState[key] === 1 ? glowP : 0;
+    drawNode(key, nodeState[key], gp);
+  });
+
+  rafId = requestAnimationFrame(render);
+}
+
+// ─────────────────────────────────────────────
+//  STEP LOGIC
+// ─────────────────────────────────────────────
+function applyStep(s) {
+  if (s < 0 || s >= STEPS.length) return;
+
+  // update nodeState
+  // mark previously active as done
+  if (currentStep >= 0) {
+    STEPS[currentStep].activate.forEach(k => { if(nodeState[k]===1) nodeState[k]=2; });
+  }
+
+  currentStep = s;
+  animT = 0;
+
+  STEPS[s].activate.forEach(k => nodeState[k] = 1);
+
+  const info = STEPS[s];
+  document.getElementById('step-title').textContent = info.title;
+  document.getElementById('step-desc').textContent  = info.desc;
+
+  updateProgress();
+}
+
+function advanceStep(dir) {
+  const target = currentStep + dir;
+  if (target < 0 || target >= STEPS.length) return;
+
+  if (dir === 1) {
+    // mark current active as done before moving
+    if (currentStep >= 0) {
+      STEPS[currentStep].activate.forEach(k => { if(nodeState[k]===1) nodeState[k]=2; });
+    }
+    applyStep(target);
+    if (playing) { animT = 0; lastTs = null; }
+    else animT = 1;
+  } else {
+    // going back: reset everything and replay up to target
+    resetAll();
+    for (let i=0; i<=target; i++) {
+      STEPS[i].activate.forEach(k => nodeState[k] = i < target ? 2 : 1);
+    }
+    currentStep = target;
+    animT = 1;
+    const info = STEPS[target];
+    document.getElementById('step-title').textContent = info.title;
+    document.getElementById('step-desc').textContent  = info.desc;
+    updateProgress();
+  }
+}
+
+function resetAll() {
+  Object.keys(nodeState).forEach(k => nodeState[k] = 0);
+  currentStep = -1;
+  animT = 0;
+  document.getElementById('step-title').textContent = 'Listo';
+  document.getElementById('step-desc').textContent  = 'Presiona ▶ Play para iniciar la animación del pipeline RAG.';
+  updateProgress();
+}
+
+function updateProgress() {
+  const total = STEPS.length;
+  const cur   = currentStep + 1;
+  const pct   = total > 0 ? (cur / total) * 100 : 0;
+  document.getElementById('progress-bar-fill').style.width = pct + '%';
+  document.getElementById('progress-label').textContent = `${cur} / ${total}`;
+}
+
+// ─────────────────────────────────────────────
+//  PLAYBACK
+// ─────────────────────────────────────────────
+function startPlay() {
+  playing = true;
+  lastTs = null;
+  document.getElementById('play-btn').textContent = '⏸ Pausa';
+  if (currentStep === -1) applyStep(0);
+  else if (currentStep === STEPS.length - 1) { resetAll(); setTimeout(()=>{ applyStep(0); playing=true; },50); }
+}
+
+function pausePlay() {
+  playing = false;
+  document.getElementById('play-btn').textContent = '▶ Play';
+}
+
+function stopPlay() {
+  playing = false;
+  document.getElementById('play-btn').textContent = '▶ Play';
+}
+
+document.getElementById('play-btn').addEventListener('click', () => {
+  if (playing) pausePlay(); else startPlay();
+});
+
+document.getElementById('prev-btn').addEventListener('click', () => {
+  pausePlay();
+  if (currentStep <= 0) return;
+  advanceStep(-1);
+});
+
+document.getElementById('next-btn').addEventListener('click', () => {
+  pausePlay();
+  if (currentStep >= STEPS.length - 1) return;
+  if (currentStep === -1) applyStep(0);
+  else advanceStep(1);
+  animT = 1;
+});
+
+document.getElementById('restart-btn').addEventListener('click', () => {
+  pausePlay();
+  resetAll();
+});
+
+function setSpeed(v) {
+  speedMult = v;
+  ['s1','s2','s3','s4'].forEach(id => document.getElementById(id).classList.remove('active'));
+  const map = {0.5:'s1',1:'s2',1.5:'s3',2:'s4'};
+  if (map[v]) document.getElementById(map[v]).classList.add('active');
+}
+
+// Progress bar click
+document.getElementById('progress-bar-bg').addEventListener('click', e => {
+  pausePlay();
+  const rect = e.currentTarget.getBoundingClientRect();
+  const pct  = (e.clientX - rect.left) / rect.width;
+  const target = Math.min(STEPS.length-1, Math.floor(pct * STEPS.length));
+  resetAll();
+  for (let i=0; i<=target; i++) {
+    STEPS[i].activate.forEach(k => nodeState[k] = i < target ? 2 : 1);
+  }
+  currentStep = target;
+  animT = 1;
+  const info = STEPS[target];
+  document.getElementById('step-title').textContent = info.title;
+  document.getElementById('step-desc').textContent  = info.desc;
+  updateProgress();
+});
+
+// ── Kick off render loop ──
+updateProgress();
+requestAnimationFrame(render);
+</script>
+</body>
+</html>
